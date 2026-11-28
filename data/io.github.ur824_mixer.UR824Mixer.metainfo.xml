@@ -23,6 +23,8 @@
       <li>Runs in the background with an icon in the top bar</li>
     </ul>
   </description>
+  <url type="homepage">https://github.com/andeedotnet/UR824-Mixer</url>
+  <url type="bugtracker">https://github.com/andeedotnet/UR824-Mixer/issues</url>
   <launchable type="desktop-id">io.github.ur824_mixer.UR824Mixer.desktop</launchable>
   <content_rating type="oars-1.1"/>
   <supports>

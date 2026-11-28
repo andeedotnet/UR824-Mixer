@@ -1,6 +1,7 @@
 #!/bin/sh
 # Build a Debian/Ubuntu package of UR824 Mixer into target/debian/.
 set -eu
+umask 022
 cd "$(dirname "$0")/.."
 
 NAME=ur824-mixer
@@ -9,12 +10,20 @@ VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
 ARCH=$(dpkg --print-architecture)
 MAINTAINER="andeedotnet <andee@andee.net>"
 
-cargo build --release --locked
+# Build in a separate target directory (so that normal builds are not
+# invalidated) with the build machine's paths removed from the binaries: the
+# panic messages of dependencies contain their source paths under ~/.cargo.
+TOP=$(pwd)
+BUILD=target/deb-build
+CARGO_ENCODED_RUSTFLAGS=$(printf '%s\037%s' \
+    "--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo" "--remap-path-prefix=$TOP=/build")
+export CARGO_ENCODED_RUSTFLAGS
+CARGO_TARGET_DIR=$BUILD cargo build --release --locked
 
 ROOT=target/debian/${NAME}_${VERSION}_${ARCH}
 rm -rf "$ROOT"
-install -Dm755 target/release/ur824-mixer "$ROOT/usr/bin/ur824-mixer"
-install -Dm755 target/release/ur824ctl "$ROOT/usr/bin/ur824ctl"
+install -Dm755 $BUILD/release/ur824-mixer "$ROOT/usr/bin/ur824-mixer"
+install -Dm755 $BUILD/release/ur824ctl "$ROOT/usr/bin/ur824ctl"
 strip --strip-unneeded "$ROOT/usr/bin/ur824-mixer" "$ROOT/usr/bin/ur824ctl"
 install -Dm644 data/$APP_ID.desktop "$ROOT/usr/share/applications/$APP_ID.desktop"
 install -Dm644 data/$APP_ID.metainfo.xml "$ROOT/usr/share/metainfo/$APP_ID.metainfo.xml"
@@ -39,7 +48,6 @@ install -Dm644 docs/REVERSE_ENGINEERING.md "$DOC/REVERSE_ENGINEERING.md"
 TMP=$(mktemp -d)
 mkdir -p "$TMP/debian"
 printf 'Source: %s\n\nPackage: %s\nArchitecture: any\n' "$NAME" "$NAME" > "$TMP/debian/control"
-TOP=$(pwd)
 if ! SHLIBS=$(cd "$TMP" && dpkg-shlibdeps -O "$TOP/$ROOT/usr/bin/ur824-mixer" "$TOP/$ROOT/usr/bin/ur824ctl"); then
     rm -rf "$TMP"
     echo "dpkg-shlibdeps failed (install dpkg-dev)" >&2
@@ -61,7 +69,8 @@ Architecture: $ARCH
 Maintainer: $MAINTAINER
 Installed-Size: $SIZE
 Depends: $DEPENDS
-Recommends: gnome-shell-extension-appindicator
+Recommends: gnome-shell-extension-appindicator, pipewire-bin
+Homepage: https://github.com/andeedotnet/UR824-Mixer
 Section: sound
 Priority: optional
 Description: Control panel for the Steinberg UR824 DSP mixer

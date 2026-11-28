@@ -107,6 +107,15 @@ After `./install.sh` the app appears as **UR824 Mixer** in the GNOME app grid.
 
 ### Debian / Ubuntu package
 
+A ready-made package for Ubuntu 26.04 (amd64) is attached to each
+[release](https://github.com/andeedotnet/UR824-Mixer/releases):
+
+```sh
+sudo apt install ./ur824-mixer_1.0.0_amd64.deb
+```
+
+To build the package yourself:
+
 ```sh
 packaging/build-deb.sh                      # → target/debian/ur824-mixer_1.0.0_amd64.deb
 sudo apt install ./target/debian/ur824-mixer_1.0.0_amd64.deb

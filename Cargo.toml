@@ -4,6 +4,7 @@ version = "1.0.0"
 edition = "2021"
 description = "Native GNOME control panel for the Steinberg UR824 DSP mixer (dspMixFx replacement for Linux)"
 license = "MIT"
+repository = "https://github.com/andeedotnet/UR824-Mixer"
 rust-version = "1.80"
 
 [dependencies]
