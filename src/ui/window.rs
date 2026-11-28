@@ -197,8 +197,13 @@ pub fn show_existing() -> bool {
 /// Build the main window. With `start_hidden` (autostart) the app only
 /// shows its status icon until the window is requested.
 pub fn build(app: &adw::Application, start_hidden: bool) -> adw::ApplicationWindow {
-    persist::ensure_prefs();
+    let prefs_warning = persist::ensure_prefs();
     let ctx = Ctx::new();
+    if let Some(msg) = prefs_warning {
+        // Shown once the window and its toast overlay exist.
+        let c = ctx.clone();
+        glib::timeout_add_local_once(Duration::from_secs(2), move || c.message(&msg));
+    }
 
     let window = adw::ApplicationWindow::builder()
         .application(app)

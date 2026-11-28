@@ -18,9 +18,7 @@
 //! ```
 //!
 //! `values` holds one entry per channel (index = channel byte); `null` means
-//! not stored. The name is informative only. Version 1 files (plain text
-//! lines `id ch value name` after the header `# UR824 Mixer settings v1`)
-//! are still read.
+//! not stored. The name is informative only.
 
 use std::collections::BTreeMap;
 
@@ -32,8 +30,6 @@ use crate::params::{self, id, PARAMS};
 pub const FORMAT: &str = "UR824 Mixer settings";
 /// Current `version`; newer files are rejected.
 pub const VERSION: u64 = 2;
-/// First line of a version 1 (text) settings file.
-pub const HEADER_V1: &str = "# UR824 Mixer settings v1";
 
 /// A complete or partial mixer state: (parameter id, channel) → value.
 pub type State = BTreeMap<(u16, u8), i32>;
@@ -86,24 +82,28 @@ fn insert_checked(state: &mut State, pid: u16, ch: u8, v: i32) {
     }
 }
 
-/// Read a settings file (JSON, or the version 1 text format).
-pub fn parse(text: &str) -> Result<State, String> {
-    if text.trim_start().starts_with('{') {
-        parse_json(text)
-    } else {
-        parse_v1(text)
-    }
+/// `text` without a leading UTF-8 byte order mark (some editors write one).
+pub fn strip_bom(text: &str) -> &str {
+    text.strip_prefix('\u{feff}').unwrap_or(text)
 }
 
-fn parse_json(text: &str) -> Result<State, String> {
+/// Read a settings file.
+pub fn parse(text: &str) -> Result<State, String> {
+    let text = strip_bom(text);
+    if !text.trim_start().starts_with('{') {
+        return Err("not a UR824 Mixer settings file".into());
+    }
     let root: Value = serde_json::from_str(text).map_err(|e| format!("invalid JSON: {e}"))?;
     if root.get("format").and_then(Value::as_str) != Some(FORMAT) {
         return Err("not a UR824 Mixer settings file".into());
     }
-    match root.get("version").and_then(Value::as_u64) {
-        Some(v) if v > VERSION => return Err(format!("made by a newer UR824 Mixer (format version {v})")),
-        Some(_) => {}
+    match root.get("version") {
         None => return Err("no format version".into()),
+        Some(v) => match v.as_u64() {
+            Some(n) if n > VERSION => return Err(format!("made by a newer UR824 Mixer (format version {n})")),
+            Some(_) => {}
+            None => return Err(format!("invalid format version {v} (expected a whole number)")),
+        },
     }
     let list = root.get("parameters").and_then(Value::as_array).ok_or("no parameter list")?;
     let mut state = State::new();
@@ -125,31 +125,6 @@ fn parse_json(text: &str) -> Result<State, String> {
                 insert_checked(&mut state, pid, ch, v);
             }
         }
-    }
-    Ok(state)
-}
-
-fn parse_v1(text: &str) -> Result<State, String> {
-    let mut lines = text.lines();
-    match lines.next() {
-        Some(h) if h.trim() == HEADER_V1 => {}
-        _ => return Err("not a UR824 Mixer settings file".into()),
-    }
-    let mut state = State::new();
-    for (n, line) in lines.enumerate() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let mut it = line.split_whitespace();
-        let (Some(a), Some(b), Some(c)) = (it.next(), it.next(), it.next()) else {
-            return Err(format!("line {}: expected `id ch value`", n + 2));
-        };
-        let parsed = (a.parse::<u16>(), b.parse::<u8>(), c.parse::<i32>());
-        let (Ok(pid), Ok(ch), Ok(v)) = parsed else {
-            return Err(format!("line {}: invalid number", n + 2));
-        };
-        insert_checked(&mut state, pid, ch, v);
     }
     Ok(state)
 }
@@ -334,9 +309,21 @@ mod tests {
     }
 
     #[test]
-    fn reads_version_1_text_files() {
-        let text = format!("{HEADER_V1}\n# id ch value   name\n16 2 87\tChSendMixBus1Level\n");
-        assert_eq!(parse(&text).unwrap().get(&(16, 2)), Some(&87));
+    fn accepts_a_byte_order_mark() {
+        let mut s = State::new();
+        s.insert((16, 2), 87);
+        assert_eq!(parse(&format!("\u{feff}{}", serialize(&s))).unwrap(), s);
+    }
+
+    #[test]
+    fn version_errors_say_what_is_wrong() {
+        let file = |v: &str| format!("{{\"format\": \"UR824 Mixer settings\", \"version\": {v}, \"parameters\": []}}");
+        assert!(parse(&file("2")).is_ok());
+        assert!(parse(&file("1")).is_ok());
+        assert!(parse(&file("3")).unwrap_err().contains("newer"));
+        assert!(parse(&file("2.0")).unwrap_err().contains("invalid format version 2.0"));
+        assert!(parse(&file("-1")).unwrap_err().contains("invalid format version"));
+        assert_eq!(parse("{\"format\": \"UR824 Mixer settings\", \"parameters\": []}").unwrap_err(), "no format version");
     }
 
     #[test]
@@ -348,10 +335,6 @@ mod tests {
         let bad = "{\"format\": \"UR824 Mixer settings\", \"version\": 2, \"parameters\": [{\"id\": 16, \"values\": [\"x\"]}]}";
         assert!(parse(bad).is_err());
         // Unknown parameters, excluded ones and out-of-range values are skipped.
-        let text = format!("{HEADER_V1}\n16 0 999\n81 0 1\n9999 0 1\n16 40 5\n17 1 100\n");
-        let s = parse(&text).unwrap();
-        assert_eq!(s.len(), 1);
-        assert_eq!(s.get(&(17, 1)), Some(&100));
         let json = "{\"format\": \"UR824 Mixer settings\", \"version\": 2, \"parameters\": [\
                     {\"id\": 16, \"values\": [999]}, {\"id\": 81, \"values\": [1]}, {\"id\": 9999, \"values\": [1]},\
                     {\"id\": 17, \"values\": [null, 100]}]}";

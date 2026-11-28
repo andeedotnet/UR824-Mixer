@@ -35,38 +35,39 @@ fn prefs_path() -> PathBuf {
     config_dir().join("preferences.json")
 }
 
-/// Preferences of earlier versions (`key=value` lines).
-fn prefs_v1_path() -> PathBuf {
-    config_dir().join("preferences.txt")
-}
-
 type Prefs = Map<String, Value>;
 
-/// The stored preferences; on the first start after an update those of the
-/// old `preferences.txt` (which is left in place).
-fn read_prefs() -> Prefs {
-    match std::fs::read_to_string(prefs_path()) {
-        Ok(text) => match serde_json::from_str(&text) {
-            Ok(Value::Object(map)) => map,
-            _ => Prefs::new(),
-        },
-        Err(_) => parse_prefs_v1(&std::fs::read_to_string(prefs_v1_path()).unwrap_or_default()),
+/// What is on disk at a settings path.
+#[derive(Debug)]
+enum PrefsFile {
+    Missing,
+    Ok(Prefs),
+    /// Readable, but not a JSON object (the reason).
+    Damaged(String),
+    /// Could not be read (permissions, I/O error).
+    Unreadable(std::io::Error),
+}
+
+fn load_prefs(path: &Path) -> PrefsFile {
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return PrefsFile::Missing,
+        Err(e) => return PrefsFile::Unreadable(e),
+    };
+    let Ok(text) = String::from_utf8(bytes) else { return PrefsFile::Damaged("not UTF-8 text".into()) };
+    match serde_json::from_str(settings::strip_bom(&text)) {
+        Ok(Value::Object(map)) => PrefsFile::Ok(map),
+        Ok(_) => PrefsFile::Damaged("not a JSON object".into()),
+        Err(e) => PrefsFile::Damaged(e.to_string()),
     }
 }
 
-fn parse_prefs_v1(text: &str) -> Prefs {
-    text.lines()
-        .filter_map(|l| l.split_once('='))
-        .map(|(k, v)| {
-            let v = v.trim();
-            let value = match v {
-                "true" => Value::Bool(true),
-                "false" => Value::Bool(false),
-                _ => v.parse::<i64>().map(Value::from).unwrap_or_else(|_| Value::from(v)),
-            };
-            (k.trim().to_string(), value)
-        })
-        .collect()
+/// The stored preferences (none if the file is missing or cannot be used).
+fn read_prefs() -> Prefs {
+    match load_prefs(&prefs_path()) {
+        PrefsFile::Ok(map) => map,
+        _ => Prefs::new(),
+    }
 }
 
 fn pref_bool(key: &str, default: bool) -> bool {
@@ -77,20 +78,21 @@ fn pref_i32(key: &str) -> Option<i32> {
     read_prefs().get(key)?.as_i64().and_then(|v| i32::try_from(v).ok())
 }
 
+/// Change preferences. A file that is damaged or cannot be read is never
+/// overwritten (see [`ensure_prefs`]).
 fn set_prefs(values: Vec<(&str, Value)>) {
-    let mut prefs = read_prefs();
+    let path = prefs_path();
+    let mut prefs = match load_prefs(&path) {
+        PrefsFile::Ok(map) => map,
+        PrefsFile::Missing => Prefs::new(),
+        PrefsFile::Damaged(e) => return eprintln!("ur824-mixer: {} is damaged ({e}); not overwritten", path.display()),
+        PrefsFile::Unreadable(e) => return eprintln!("ur824-mixer: cannot read {} ({e}); not overwritten", path.display()),
+    };
     for (k, v) in values {
         prefs.insert(k.to_string(), v);
     }
     let text = serde_json::to_string_pretty(&Value::Object(prefs)).unwrap_or_default() + "\n";
-    let path = prefs_path();
-    let write = || -> std::io::Result<()> {
-        std::fs::create_dir_all(config_dir())?;
-        let tmp = path.with_extension("tmp");
-        std::fs::write(&tmp, &text)?;
-        std::fs::rename(tmp, &path)
-    };
-    if let Err(e) = write() {
+    if let Err(e) = write_atomic(&path, text.as_bytes()) {
         eprintln!("ur824-mixer: cannot save {}: {e}", path.display());
     }
 }
@@ -99,17 +101,33 @@ fn set_pref_bool(key: &str, value: bool) {
     set_prefs(vec![(key, Value::Bool(value))]);
 }
 
-/// Create `preferences.json` if it does not exist, with the values in
-/// effect (those of an old `preferences.txt`, otherwise the defaults).
-pub fn ensure_prefs() {
-    if prefs_path().exists() {
-        return;
-    }
+/// Make sure `preferences.json` exists, with the values in effect. A damaged
+/// file is kept as `preferences.json.bad` and replaced by the defaults; a
+/// file that cannot be read is left alone. Returns a message for the user
+/// if something was wrong.
+pub fn ensure_prefs() -> Option<String> {
+    let path = prefs_path();
+    let warning = match load_prefs(&path) {
+        PrefsFile::Ok(_) => return None,
+        PrefsFile::Missing => None,
+        PrefsFile::Unreadable(e) => {
+            return Some(format!("Cannot read the preferences ({e}). Changes to them are not saved."));
+        }
+        PrefsFile::Damaged(e) => {
+            let bad = path.with_extension("json.bad");
+            if let Err(re) = std::fs::rename(&path, &bad) {
+                return Some(format!("The preferences are damaged ({e}) and could not be moved aside ({re}). They are not overwritten."));
+            }
+            eprintln!("ur824-mixer: {} was damaged ({e}); kept as {}", path.display(), bad.display());
+            Some(format!("The preferences were damaged ({e}) and were kept as {}. Using the defaults.", bad.display()))
+        }
+    };
     set_prefs(vec![
         ("analyzer", Value::Bool(analyzer_enabled())),
         ("restore_on_connect", Value::Bool(restore_on_connect())),
         ("run_in_background", Value::Bool(run_in_background())),
     ]);
+    warning
 }
 
 /// Whether the spectrum analyzer of the effect dialog is switched on.
@@ -216,14 +234,25 @@ fn exec_quote(arg: &str) -> String {
     out.replace('\\', "\\\\")
 }
 
-/// Write a state file atomically (temporary file + rename).
-pub(super) fn write_state(path: &Path, state: &State) -> std::io::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
+/// Replace `path` atomically: write a new temporary file next to it (never
+/// an existing file), flush it to disk, then rename it over the target.
+pub(super) fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    std::fs::create_dir_all(dir)?;
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let tmp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
+    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+    let written = file.write_all(data).and_then(|()| file.sync_all()).and_then(|()| std::fs::rename(&tmp, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp); // ours: created above
     }
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, settings::serialize(state))?;
-    std::fs::rename(tmp, path)
+    written
+}
+
+/// Write a settings file atomically.
+pub(super) fn write_state(path: &Path, state: &State) -> std::io::Result<()> {
+    write_atomic(path, settings::serialize(state).as_bytes())
 }
 
 fn read_state(path: &Path) -> Result<State, String> {
@@ -334,9 +363,6 @@ fn file_filter() -> gio::ListStore {
     let filter = gtk::FileFilter::new();
     filter.set_name(Some("UR824 Mixer settings"));
     filter.add_suffix("json");
-    // Files saved by earlier versions.
-    filter.add_suffix("ur824");
-    filter.add_suffix("txt");
     let all = gtk::FileFilter::new();
     all.set_name(Some("All files"));
     all.add_pattern("*");
@@ -392,16 +418,53 @@ pub fn load(ctx: &Rc<Ctx>, parent: &impl IsA<gtk::Window>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{exec_quote, parse_prefs_v1};
+    use super::{exec_quote, load_prefs, write_atomic, PrefsFile};
     use serde_json::Value;
+    use std::path::PathBuf;
+
+    /// A fresh directory for one test.
+    fn test_dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("ur824-mixer-test-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
 
     #[test]
-    fn old_preferences_are_read_with_types() {
-        let p = parse_prefs_v1("window_width=1644\nwindow_maximized=false\nanalyzer=true\nodd = x y\n");
-        assert_eq!(p.get("window_width"), Some(&Value::from(1644)));
-        assert_eq!(p.get("window_maximized"), Some(&Value::Bool(false)));
-        assert_eq!(p.get("analyzer"), Some(&Value::Bool(true)));
-        assert_eq!(p.get("odd"), Some(&Value::from("x y")));
+    fn preferences_files_are_classified() {
+        let d = test_dir("prefs");
+        let p = d.join("preferences.json");
+        assert!(matches!(load_prefs(&p), PrefsFile::Missing));
+        std::fs::write(&p, "\u{feff}{\"analyzer\": true}").unwrap();
+        match load_prefs(&p) {
+            PrefsFile::Ok(m) => assert_eq!(m.get("analyzer"), Some(&Value::Bool(true))),
+            other => panic!("{other:?}"),
+        }
+        for bad in [&b"{\"analyzer\": true,}"[..], b"[1, 2]", b"\xff\xfe{}"] {
+            std::fs::write(&p, bad).unwrap();
+            assert!(matches!(load_prefs(&p), PrefsFile::Damaged(_)), "{bad:?}");
+        }
+        // A directory in place of the file cannot be read (and is not "missing").
+        std::fs::remove_file(&p).unwrap();
+        std::fs::create_dir(&p).unwrap();
+        assert!(matches!(load_prefs(&p), PrefsFile::Unreadable(_)));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn atomic_write_leaves_other_files_alone() {
+        let d = test_dir("atomic");
+        let target = d.join("Live.json");
+        let unrelated = d.join("Live.tmp");
+        std::fs::write(&unrelated, "keep me").unwrap();
+        std::fs::write(&target, "old").unwrap();
+        write_atomic(&target, b"new").unwrap();
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "new");
+        assert_eq!(std::fs::read_to_string(&unrelated).unwrap(), "keep me");
+        let mut names: Vec<String> = std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        assert_eq!(names, ["Live.json", "Live.tmp"]);
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
