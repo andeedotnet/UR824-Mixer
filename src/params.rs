@@ -6,6 +6,8 @@
 
 /// Number of mixer input channels addressed by per-channel parameters.
 pub const INPUT_CHANNELS: u8 = 28;
+/// Channel pairs that can be linked to stereo channels (`ChPairOnf`).
+pub const INPUT_PAIRS: u8 = INPUT_CHANNELS / 2;
 /// Number of mix buses.
 pub const MIXES: usize = 4;
 /// Number of Channel Strip DSP instances.
@@ -545,6 +547,12 @@ pub struct InputChannel {
     pub group: InputGroup,
     /// Whether the channel has an analog preamp (HPF/phase controls).
     pub analog: bool,
+}
+
+/// Linked input pairs as a bit mask: bit p set = mixer channels 2p and 2p+1
+/// form one stereo channel (`ChPairOnf` of channel 2p).
+pub fn linked_pairs(get: impl Fn(u16, u8) -> i32) -> u32 {
+    (0..INPUT_PAIRS).filter(|&p| get(id::CH_PAIR, p * 2) != 0).fold(0, |mask, p| mask | 1 << p)
 }
 
 /// Visible input channels for a digital mode. Analog 1-8 use channels 0..7.

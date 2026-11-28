@@ -314,13 +314,7 @@ impl Ctx {
     /// Rebuild the strips when the digital mode or the channel pairing changed.
     fn check_layout(&self) {
         let mode = self.get(id::SYS_DIGITAL_MODE, 0);
-        let mut pairs = 0u32;
-        for pair in 0..14u8 {
-            if self.get(id::CH_PAIR, pair * 2) != 0 {
-                pairs |= 1 << pair;
-            }
-        }
-        let key = (mode, pairs);
+        let key = (mode, params::linked_pairs(self.getter()));
         if self.layout_key.replace(key) != key {
             if let Some(cb) = self.on_layout_change.borrow().as_ref() {
                 cb();

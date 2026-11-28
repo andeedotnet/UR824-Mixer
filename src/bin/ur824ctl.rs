@@ -6,8 +6,11 @@
 //! ur824ctl set <id> <ch> <val>  write a parameter (and read it back)
 //! ur824ctl dump                 read every known parameter
 //! ur824ctl meters [seconds]     print input/DAW/master levels in dBFS
-//! ur824ctl pipewire [--install | --remove] [--mode M] [--rate R]
-//!                               named PipeWire devices (print, install, remove)
+//! ur824ctl pipewire [--install | --remove] [--mode M --rate R [--pairs P]]
+//!                               named PipeWire devices (print, install, remove);
+//!                               without --mode/--rate the layout is read from the
+//!                               device. P: bit mask of linked input pairs (default:
+//!                               all linked, i.e. stereo devices)
 //! ```
 
 use std::process::ExitCode;
@@ -41,7 +44,7 @@ fn name(id: u16) -> &'static str {
 fn usage() -> ExitCode {
     eprintln!(
         "usage: ur824ctl info | get <id> [ch] | set <id> <ch> <value> | dump | meters [seconds]\n       \
-         ur824ctl pipewire [--install | --remove] [--mode 0-3] [--rate 0-5]"
+         ur824ctl pipewire [--install | --remove] [--mode 0-3 --rate 0-5 [--pairs 0-16383]]"
     );
     ExitCode::from(2)
 }
@@ -72,15 +75,23 @@ fn param_args(args: &[String], need_value: bool) -> Result<(u16, u8, i32), Strin
     Ok((p.id, ch as u8, value))
 }
 
-/// Read the digital mode (77) and the sample rate code (79) from the device.
-fn mode_and_rate() -> Result<(i32, i32), String> {
+/// Read the digital mode (77), the sample rate code (79) and the channel
+/// links (0) from the device.
+fn device_layout() -> Result<ur824_mixer::pipewire::Layout, String> {
     let (tx, rx) = mpsc::channel();
     let dev = Device::open(tx).map_err(|e| format!("{e}\n(or give --mode and --rate)"))?;
-    let get = |id: u16| {
-        dev.request(id, 0);
-        wait_param(&rx, id, 0, Duration::from_secs(2)).ok_or(format!("no reply for parameter {id}"))
+    let get = |id: u16, ch: u8| {
+        dev.request(id, ch);
+        wait_param(&rx, id, ch, Duration::from_secs(2)).ok_or(format!("no reply for parameter {id} [{ch}]"))
     };
-    Ok((get(params::id::SYS_DIGITAL_MODE)?, get(params::id::SYS_FS)?))
+    let mode = get(params::id::SYS_DIGITAL_MODE, 0)?;
+    let fs_code = get(params::id::SYS_FS, 0)?;
+    let mut links = std::collections::HashMap::new();
+    for p in 0..params::INPUT_PAIRS {
+        links.insert(p * 2, get(params::id::CH_PAIR, p * 2)?);
+    }
+    let pairs = params::linked_pairs(|_, ch| links.get(&ch).copied().unwrap_or(0));
+    Ok(ur824_mixer::pipewire::Layout { mode, fs_code, pairs })
 }
 
 /// `ur824ctl pipewire`: print, install or remove the named PipeWire devices.
@@ -105,9 +116,13 @@ fn pipewire(args: &[String]) -> ExitCode {
             }
         };
     }
-    let (mode, rate) = match (opt("--mode"), opt("--rate")) {
-        (Some(m), Some(r)) if (0..=3).contains(&m) && (0..=5).contains(&r) => (m, r),
-        (None, None) => match mode_and_rate() {
+    let layout = match (opt("--mode"), opt("--rate"), opt("--pairs")) {
+        (Some(mode), Some(fs_code), pairs) if (0..=3).contains(&mode) && (0..=5).contains(&fs_code) => {
+            let pairs = pairs.map_or(Some(pw::ALL_PAIRS), |p| u32::try_from(p).ok().filter(|&p| p <= pw::ALL_PAIRS));
+            let Some(pairs) = pairs else { return usage() };
+            pw::Layout { mode, fs_code, pairs }
+        }
+        (None, None, None) => match device_layout() {
             Ok(v) => v,
             Err(e) => {
                 eprintln!("ur824ctl: {e}");
@@ -116,6 +131,7 @@ fn pipewire(args: &[String]) -> ExitCode {
         },
         _ => return usage(),
     };
+    let (mode, rate) = (layout.mode, layout.fs_code);
     let nodes = match pw::find_nodes() {
         Ok(n) => n,
         Err(e) => {
@@ -136,7 +152,7 @@ fn pipewire(args: &[String]) -> ExitCode {
             pw::describe(mode, rate)
         );
     }
-    let text = pw::config(mode, rate, &input.name, &output.name);
+    let text = pw::config(&layout, &input.name, &output.name);
     if !flag("--install") {
         print!("{text}");
         return ExitCode::SUCCESS;

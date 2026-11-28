@@ -71,10 +71,12 @@ its USB MIDI control port. No kernel driver, no Wine, no Windows tools are neede
 - **Settings page**: firmware, sample rate, optical format (ADAT / S/PDIF), HPF frequency,
   settings memory, background mode and autostart
 - **Named audio devices for PipeWire** (Settings page or `ur824ctl pipewire`): PipeWire shows the
-  UR824 as one device with the channels AUX0 … AUX25. UR824 Mixer can add named stereo devices
+  UR824 as one device with the channels AUX0 … AUX25. UR824 Mixer can add named devices
   – “UR824 Analog 1/2”, “UR824 S/PDIF A”, “UR824 Mix 1 (DAW 1/2)”, “UR824 REV-X Send
-  (DAW 9/10)”, … – for the sound settings and every application. They follow the optical
-  format and take effect after a PipeWire restart.
+  (DAW 9/10)”, … – for the sound settings and every application. Inputs are mono or stereo as
+  linked in the mixer (“UR824 Analog 1” and “UR824 Analog 2” when 1/2 are not linked). The
+  devices follow the optical format and the channel links and take effect after a PipeWire
+  restart; after a change the app offers to update them.
 - **Runs in the background**: closing the window keeps the app running with a monochrome icon
   in the top bar (StatusNotifierItem / AppIndicator). The icon opens the window again or
   quits the app. In the background it keeps restoring your settings when the UR824 is

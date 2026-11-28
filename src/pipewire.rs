@@ -2,11 +2,16 @@
 //!
 //! PipeWire shows the UR824 as one multichannel source and sink whose
 //! channels are called AUX0, AUX1, …. PipeWire cannot rename channels, so this
-//! module writes a PipeWire configuration that adds named stereo devices on
-//! top of them ("UR824 Analog 1/2", "UR824 Mix 1 (DAW 1/2)", …) with
+//! module writes a PipeWire configuration that adds named devices on top of
+//! them ("UR824 Analog 1/2", "UR824 Mix 1 (DAW 1/2)", …) with
 //! `libpipewire-module-loopback`. They appear in the sound settings and in
 //! every application. The streams are passive: the UR824 only runs while
 //! something uses one of the devices.
+//!
+//! Inputs follow the channel links of the mixer: a linked pair is one stereo
+//! source ("UR824 Analog 1/2"), an unlinked channel a mono source
+//! ("UR824 Analog 1"). The DAW outputs are always stereo (they feed the
+//! stereo mixes).
 //!
 //! Channel order:
 //! * Capture: Analog 1–8, then OPTICAL A, then OPTICAL B. Verified at 48 kHz
@@ -23,7 +28,22 @@ use std::io;
 use std::path::PathBuf;
 use std::process::Command;
 
-use crate::params::{digital_mode, DigitalFormat, DIGITAL_MODE_NAMES};
+use crate::params::{digital_mode, input_channels, DigitalFormat, DIGITAL_MODE_NAMES, INPUT_PAIRS};
+
+/// What a configuration is made for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Layout {
+    /// `SysDigitalMode` 0..3.
+    pub mode: i32,
+    /// `SysFsCode` 0..5.
+    pub fs_code: i32,
+    /// Linked input pairs (`params::linked_pairs`).
+    pub pairs: u32,
+}
+
+/// Every input pair linked. Configurations without a `pairs` entry in their
+/// marker (UR824 Mixer 1.0.0) have this layout: only stereo devices.
+pub const ALL_PAIRS: u32 = (1 << INPUT_PAIRS) - 1;
 
 /// One named stereo (or mono) device.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -96,34 +116,61 @@ pub fn capture_aux(mode: i32, fs_code: i32, ch: u8) -> Option<usize> {
     None
 }
 
-/// The named capture devices (sources).
-pub fn capture_devices(mode: i32, fs_code: i32) -> Vec<VirtualDevice> {
-    let (a, b) = digital_mode(mode);
-    let class = rate_class(fs_code);
-    let mut out: Vec<VirtualDevice> = pairs(0, 8)
-        .map(|(aux, n)| VirtualDevice {
-            id: format!("analog-{n}-{}", n + 1),
-            description: format!("UR824 Analog {n}/{}", n + 1),
-            channels: vec![aux, aux + 1],
-        })
-        .collect();
-    let mut next = 8;
-    for (port, fmt) in [("A", a), ("B", b)] {
-        let count = optical_channels(fmt, class);
-        let p = port.to_lowercase();
-        match fmt {
-            DigitalFormat::Spdif => out.push(VirtualDevice {
-                id: format!("spdif-{p}"),
-                description: format!("UR824 S/PDIF {port}"),
-                channels: vec![next, next + 1],
-            }),
-            DigitalFormat::Adat => out.extend(pairs(next, count).map(|(aux, n)| VirtualDevice {
-                id: format!("adat-{p}-{n}-{}", n + 1),
-                description: format!("UR824 ADAT {port} {n}/{}", n + 1),
-                channels: vec![aux, aux + 1],
-            })),
+/// Node name suffix and shown name of mixer input `ch` alone, or of the
+/// stereo pair that starts at `ch`.
+fn input_names(ch: u8, stereo: bool) -> (String, String) {
+    match ch {
+        0..=7 => {
+            let n = ch + 1;
+            if stereo {
+                (format!("analog-{n}-{}", n + 1), format!("UR824 Analog {n}/{}", n + 1))
+            } else {
+                (format!("analog-{n}"), format!("UR824 Analog {n}"))
+            }
         }
-        next += count;
+        16 | 17 | 26 | 27 => {
+            let port = if ch < 26 { "A" } else { "B" };
+            let p = port.to_lowercase();
+            let side = if ch % 2 == 0 { "L" } else { "R" };
+            if stereo {
+                (format!("spdif-{p}"), format!("UR824 S/PDIF {port}"))
+            } else {
+                (format!("spdif-{p}-{}", side.to_lowercase()), format!("UR824 S/PDIF {port} {side}"))
+            }
+        }
+        _ => {
+            let (port, k) = if ch < 16 { ("A", ch - 7) } else { ("B", ch - 17) };
+            let p = port.to_lowercase();
+            if stereo {
+                (format!("adat-{p}-{k}-{}", k + 1), format!("UR824 ADAT {port} {k}/{}", k + 1))
+            } else {
+                (format!("adat-{p}-{k}"), format!("UR824 ADAT {port} {k}"))
+            }
+        }
+    }
+}
+
+/// The named capture devices (sources): a stereo device for each linked
+/// pair, a mono device for each other recorded input – as the mixer shows
+/// them.
+pub fn capture_devices(layout: &Layout) -> Vec<VirtualDevice> {
+    let inputs: Vec<(u8, usize)> = input_channels(layout.mode)
+        .iter()
+        .filter_map(|c| capture_aux(layout.mode, layout.fs_code, c.ch).map(|aux| (c.ch, aux)))
+        .collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < inputs.len() {
+        let (ch, aux) = inputs[i];
+        let linked = layout.pairs & (1 << (ch / 2)) != 0;
+        let partner = inputs.get(i + 1).filter(|&&(p, _)| ch % 2 == 0 && p == ch + 1 && linked);
+        let (channels, stereo) = match partner {
+            Some(&(_, aux2)) => (vec![aux, aux2], true),
+            None => (vec![aux], false),
+        };
+        let (id, description) = input_names(ch, stereo);
+        i += channels.len();
+        out.push(VirtualDevice { id, description, channels });
     }
     out
 }
@@ -217,24 +264,24 @@ pub fn config_path() -> PathBuf {
 
 const MARKER: &str = "# ur824-mixer:";
 
-/// Digital mode and rate code of an installed configuration.
-pub fn installed() -> Option<(i32, i32)> {
+/// The layout an installed configuration was made for.
+pub fn installed() -> Option<Layout> {
     let text = std::fs::read_to_string(config_path()).ok()?;
     parse_marker(&text)
 }
 
-fn parse_marker(text: &str) -> Option<(i32, i32)> {
+fn parse_marker(text: &str) -> Option<Layout> {
     let line = text.lines().find(|l| l.starts_with(MARKER))?;
-    let mut mode = None;
-    let mut rate = None;
+    let (mut mode, mut fs_code, mut pairs) = (None, None, ALL_PAIRS);
     for kv in line[MARKER.len()..].split_whitespace() {
         match kv.split_once('=') {
             Some(("mode", v)) => mode = v.parse().ok(),
-            Some(("rate", v)) => rate = v.parse().ok(),
+            Some(("rate", v)) => fs_code = v.parse().ok(),
+            Some(("pairs", v)) => pairs = v.parse().ok()?,
             _ => {}
         }
     }
-    Some((mode?, rate?))
+    Some(Layout { mode: mode?, fs_code: fs_code?, pairs })
 }
 
 /// Short description of a configuration, e.g. "A:ADAT B:S/PDIF, 44.1/48 kHz".
@@ -251,26 +298,40 @@ fn positions(channels: &[usize]) -> String {
     channels.iter().map(|c| format!("AUX{c}")).collect::<Vec<_>>().join(" ")
 }
 
+/// Positions of a device's own (playback or capture) side.
+fn own_positions(channels: &[usize]) -> &'static str {
+    if channels.len() == 1 {
+        "MONO"
+    } else {
+        "FL FR"
+    }
+}
+
 /// The PipeWire configuration (a `pipewire.conf.d` fragment).
-pub fn config(mode: i32, fs_code: i32, input_node: &str, output_node: &str) -> String {
+pub fn config(layout: &Layout, input_node: &str, output_node: &str) -> String {
+    let Layout { mode, fs_code, pairs } = *layout;
     let mut s = String::new();
     s.push_str("# Named devices for the Steinberg UR824 – generated by UR824 Mixer.\n");
-    s.push_str(&format!("{MARKER} mode={mode} rate={fs_code}\n"));
-    s.push_str(&format!("# Made for: {}. Changes to this file are overwritten.\n", describe(mode, fs_code)));
+    s.push_str(&format!("{MARKER} mode={mode} rate={fs_code} pairs={pairs}\n"));
+    s.push_str(&format!(
+        "# Made for: {}, inputs mono/stereo as linked in the mixer. Changes to this file are overwritten.\n",
+        describe(mode, fs_code)
+    ));
     s.push_str("# To remove the devices, delete this file and restart PipeWire:\n");
     s.push_str("#   systemctl --user restart pipewire.service pipewire-pulse.service wireplumber.service\n\n");
     s.push_str("context.modules = [\n");
-    for d in capture_devices(mode, fs_code) {
+    for d in capture_devices(layout) {
         s.push_str(&format!(
             "  {{ name = libpipewire-module-loopback\n    args = {{\n      node.description = {desc}\n      \
              capture.props = {{\n        node.name = \"ur824.capture.{id}.in\"\n        target.object = {target}\n        \
              audio.position = [ {pos} ]\n        stream.dont-remix = true\n        node.passive = true\n      }}\n      \
              playback.props = {{\n        node.name = \"ur824.capture.{id}\"\n        media.class = \"Audio/Source\"\n        \
-             audio.position = [ FL FR ]\n      }}\n    }}\n  }}\n",
+             audio.position = [ {own} ]\n      }}\n    }}\n  }}\n",
             desc = quote(&d.description),
             id = d.id,
             target = quote(input_node),
             pos = positions(&d.channels),
+            own = own_positions(&d.channels),
         ));
     }
     for d in playback_devices(fs_code) {
@@ -332,6 +393,10 @@ mod tests {
         v.iter().map(|d| d.description.as_str()).collect()
     }
 
+    fn stereo(mode: i32, fs_code: i32) -> Layout {
+        Layout { mode, fs_code, pairs: ALL_PAIRS }
+    }
+
     #[test]
     fn capture_layout_follows_the_digital_mode() {
         // Channel counts as offered by the device at 48 kHz.
@@ -339,7 +404,7 @@ mod tests {
         assert_eq!([0, 1, 2, 3].map(|m| capture_channel_count(m, 3)), [16, 14, 14, 12]);
         assert_eq!(capture_channel_count(0, 5), 12);
         // S/PDIF on both ports (the test unit): 8 analog + 2 + 2.
-        let d = capture_devices(3, 1);
+        let d = capture_devices(&stereo(3, 1));
         assert_eq!(
             names(&d),
             ["UR824 Analog 1/2", "UR824 Analog 3/4", "UR824 Analog 5/6", "UR824 Analog 7/8", "UR824 S/PDIF A", "UR824 S/PDIF B"]
@@ -348,20 +413,51 @@ mod tests {
         assert_eq!(d[4].channels, [8, 9]);
         assert_eq!(d[5].channels, [10, 11]);
         // ADAT A, S/PDIF B.
-        let d = capture_devices(1, 1);
+        let d = capture_devices(&stereo(1, 1));
         assert_eq!(d.len(), 4 + 4 + 1);
         assert_eq!(d[4].description, "UR824 ADAT A 1/2");
         assert_eq!(d[7].channels, [14, 15]);
         assert_eq!(d[8].description, "UR824 S/PDIF B");
         assert_eq!(d[8].channels, [16, 17]);
-        // Every device lies within the channels the device offers.
+        // Every capture channel belongs to exactly one device, in order, for
+        // any channel links.
         for mode in 0..4 {
             for fs in 0..6 {
                 let n = capture_channel_count(mode, fs);
-                let used: Vec<usize> = capture_devices(mode, fs).into_iter().flat_map(|d| d.channels).collect();
-                assert_eq!(used, (0..n).collect::<Vec<_>>(), "mode {mode} fs {fs}");
+                for pairs in [0, ALL_PAIRS, 0b01_0101_0101_0101, 0b10_1010_1010_1010] {
+                    let used: Vec<usize> =
+                        capture_devices(&Layout { mode, fs_code: fs, pairs }).into_iter().flat_map(|d| d.channels).collect();
+                    assert_eq!(used, (0..n).collect::<Vec<_>>(), "mode {mode} fs {fs} pairs {pairs:b}");
+                }
             }
         }
+    }
+
+    #[test]
+    fn unlinked_inputs_are_mono_devices() {
+        // Analog 1/2 and S/PDIF B unlinked, the rest linked (S/PDIF on both ports).
+        let pairs = ALL_PAIRS & !(1 << 0) & !(1 << 13);
+        let d = capture_devices(&Layout { mode: 3, fs_code: 1, pairs });
+        assert_eq!(
+            names(&d),
+            [
+                "UR824 Analog 1",
+                "UR824 Analog 2",
+                "UR824 Analog 3/4",
+                "UR824 Analog 5/6",
+                "UR824 Analog 7/8",
+                "UR824 S/PDIF A",
+                "UR824 S/PDIF B L",
+                "UR824 S/PDIF B R"
+            ]
+        );
+        assert_eq!((d[0].id.as_str(), d[0].channels.as_slice()), ("analog-1", &[0][..]));
+        assert_eq!((d[7].id.as_str(), d[7].channels.as_slice()), ("spdif-b-r", &[11][..]));
+        // ADAT A: pair 3/4 (bit 5) unlinked.
+        let d = capture_devices(&Layout { mode: 1, fs_code: 1, pairs: ALL_PAIRS & !(1 << 5) });
+        assert_eq!(names(&d)[4..8], ["UR824 ADAT A 1/2", "UR824 ADAT A 3", "UR824 ADAT A 4", "UR824 ADAT A 5/6"]);
+        // Nothing linked: one device per capture channel.
+        assert_eq!(capture_devices(&Layout { mode: 0, fs_code: 1, pairs: 0 }).len(), 24);
     }
 
     #[test]
@@ -414,14 +510,26 @@ mod tests {
 
     #[test]
     fn config_text() {
-        let c = config(3, 1, "alsa_input.usb-X_UR824-01.multichannel-input", "alsa_output.usb-X_UR824-01.multichannel-output");
-        assert_eq!(parse_marker(&c), Some((3, 1)));
-        assert_eq!(c.matches("libpipewire-module-loopback").count(), 6 + 13);
-        assert!(c.contains("node.description = \"UR824 Analog 1/2\""));
+        let layout = Layout { mode: 3, fs_code: 1, pairs: ALL_PAIRS & !1 };
+        let c = config(&layout, "alsa_input.usb-X_UR824-01.multichannel-input", "alsa_output.usb-X_UR824-01.multichannel-output");
+        assert_eq!(parse_marker(&c), Some(layout));
+        assert_eq!(c.matches("libpipewire-module-loopback").count(), 7 + 13);
+        assert!(c.contains("node.description = \"UR824 Analog 1\""));
+        assert!(c.contains("node.description = \"UR824 Analog 3/4\""));
         assert!(c.contains("audio.position = [ AUX10 AUX11 ]"));
+        // Mono inputs are mono sources, stereo inputs and DAW outputs stereo.
+        assert_eq!(c.matches("audio.position = [ MONO ]").count(), 2);
+        assert_eq!(c.matches("audio.position = [ FL FR ]").count(), 5 + 13);
         assert!(c.contains("target.object = \"alsa_input.usb-X_UR824-01.multichannel-input\""));
         assert_eq!(c.matches('{').count(), c.matches('}').count());
         assert_eq!(c.matches('[').count(), c.matches(']').count());
+    }
+
+    #[test]
+    fn markers_of_1_0_0_mean_all_stereo() {
+        assert_eq!(parse_marker("# ur824-mixer: mode=3 rate=1\n"), Some(stereo(3, 1)));
+        assert_eq!(parse_marker("# ur824-mixer: mode=3 rate=1 pairs=5\n").map(|l| l.pairs), Some(5));
+        assert_eq!(parse_marker("# ur824-mixer: mode=3 rate=1 pairs=x\n"), None);
     }
 
     #[test]

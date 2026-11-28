@@ -71,9 +71,17 @@ pub(super) fn group(title: &str, description: Option<&str>) -> adw::PreferencesG
 
 // ---------------------------------------------------------------------------
 
-/// Digital mode and rate code of the device, once both are known.
-fn mode_and_rate(c: &Ctx) -> Option<(i32, i32)> {
-    (c.has(id::SYS_DIGITAL_MODE, 0) && c.has(id::SYS_FS, 0)).then(|| (c.get(id::SYS_DIGITAL_MODE, 0), c.get(id::SYS_FS, 0)))
+/// Digital mode, rate code and channel links of the device, once all are
+/// known.
+fn current_layout(c: &Ctx) -> Option<pw::Layout> {
+    let known = c.has(id::SYS_DIGITAL_MODE, 0)
+        && c.has(id::SYS_FS, 0)
+        && (0..params::INPUT_PAIRS).all(|p| c.has(id::CH_PAIR, p * 2));
+    known.then(|| pw::Layout {
+        mode: c.get(id::SYS_DIGITAL_MODE, 0),
+        fs_code: c.get(id::SYS_FS, 0),
+        pairs: params::linked_pairs(c.getter()),
+    })
 }
 
 /// "Named Audio Devices": install the PipeWire configuration of
@@ -83,8 +91,9 @@ fn pipewire_group(ctx: &Rc<Ctx>) -> adw::PreferencesGroup {
         "Named Audio Devices",
         Some(
             "PipeWire shows the UR824 as one device with the channels AUX0, AUX1, … \
-             UR824 Mixer can add named stereo devices such as “UR824 Analog 1/2” or “UR824 Mix 1 (DAW 1/2)” \
-             for the sound settings and all applications. They depend on the optical format.",
+             UR824 Mixer can add named devices such as “UR824 Analog 1/2” or “UR824 Mix 1 (DAW 1/2)” \
+             for the sound settings and all applications. Inputs are mono or stereo as linked in the mixer. \
+             The devices depend on the optical format and the channel links.",
         ),
     );
     let status = adw::ActionRow::builder().title("PipeWire devices").subtitle("–").build();
@@ -104,23 +113,30 @@ fn pipewire_group(ctx: &Rc<Ctx>) -> adw::PreferencesGroup {
     restart_row.add_suffix(&restart);
     g.add(&restart_row);
 
-    // Installed configuration (mode, rate), and whether a restart is pending.
-    let installed: Rc<Cell<Option<(i32, i32)>>> = Rc::new(Cell::new(pw::installed()));
+    // Installed layout, and whether a restart is pending.
+    let installed: Rc<Cell<Option<pw::Layout>>> = Rc::new(Cell::new(pw::installed()));
     let pending = Rc::new(Cell::new(false));
 
     let refresh: Rc<dyn Fn(&Ctx)> = {
         let (status, install, remove, restart_row, installed, pending) =
             (status.clone(), install.clone(), remove.clone(), restart_row.clone(), installed.clone(), pending.clone());
         Rc::new(move |c: &Ctx| {
-            let now = mode_and_rate(c);
+            let now = current_layout(c);
             let (text, label, can_install) = match (installed.get(), now) {
                 (None, _) => ("Not installed".to_string(), "Install", now.is_some()),
-                (Some(i), Some(n)) if i != n => (
-                    format!("Made for {} – the UR824 now uses {}. Update them.", pw::describe(i.0, i.1), pw::describe(n.0, n.1)),
+                (Some(i), Some(n)) if (i.mode, i.fs_code) != (n.mode, n.fs_code) => (
+                    format!(
+                        "Made for {} – the UR824 now uses {}. Update them.",
+                        pw::describe(i.mode, i.fs_code),
+                        pw::describe(n.mode, n.fs_code)
+                    ),
                     "Update",
                     true,
                 ),
-                (Some(i), _) => (format!("Installed for {}", pw::describe(i.0, i.1)), "Update", false),
+                (Some(i), Some(n)) if i.pairs != n.pairs => {
+                    ("Mono/stereo no longer matches the channel links in the mixer. Update them.".to_string(), "Update", true)
+                }
+                (Some(i), _) => (format!("Installed for {}", pw::describe(i.mode, i.fs_code)), "Update", false),
             };
             status.set_subtitle(&text);
             install.set_label(label);
@@ -139,9 +155,53 @@ fn pipewire_group(ctx: &Rc<Ctx>) -> adw::PreferencesGroup {
     let (c, r) = (ctx.clone(), refresh.clone());
     register(ctx, Scope::Static, Box::new(move || r(&c)));
 
+    // After a change in the mixer (e.g. linking two channels) that makes the
+    // installed devices outdated, offer the update right away.
+    let last: Rc<Cell<Option<pw::Layout>>> = Rc::new(Cell::new(None));
+    let toast: Rc<RefCell<Option<adw::Toast>>> = Rc::new(RefCell::new(None));
+    let (c, inst, pend, inst_btn, restart_btn) =
+        (ctx.clone(), installed.clone(), pending.clone(), install.clone(), restart.clone());
+    register(
+        ctx,
+        Scope::Static,
+        Box::new(move || {
+            let now = current_layout(&c);
+            let before = last.replace(now);
+            let Some(now) = now else { return };
+            let outdated = inst.get().is_some_and(|i| i != now);
+            if !outdated {
+                if let Some(t) = toast.borrow_mut().take() {
+                    t.dismiss();
+                }
+                return;
+            }
+            if !matches!(before, Some(b) if b != now) {
+                return; // not a change made just now
+            }
+            let Some(overlay) = c.toasts.borrow().clone() else { return };
+            if let Some(t) = toast.borrow_mut().take() {
+                t.dismiss();
+            }
+            let t = adw::Toast::builder()
+                .title("The named PipeWire devices no longer match the mixer")
+                .button_label("Update")
+                .timeout(10)
+                .build();
+            let (ib, rb, pend) = (inst_btn.clone(), restart_btn.clone(), pend.clone());
+            t.connect_button_clicked(move |_| {
+                ib.emit_clicked();
+                if pend.get() {
+                    rb.emit_clicked(); // asks before restarting PipeWire
+                }
+            });
+            overlay.add_toast(t.clone());
+            *toast.borrow_mut() = Some(t);
+        }),
+    );
+
     let (c, r, inst, pend) = (ctx.clone(), refresh.clone(), installed.clone(), pending.clone());
     install.connect_clicked(move |_| {
-        let Some((mode, rate)) = mode_and_rate(&c) else {
+        let Some(layout) = current_layout(&c) else {
             return c.message("Wait until all settings have been read from the UR824");
         };
         let nodes = match pw::find_nodes() {
@@ -151,9 +211,9 @@ fn pipewire_group(ctx: &Rc<Ctx>) -> adw::PreferencesGroup {
         let (Some(input), Some(output)) = (nodes.input, nodes.output) else {
             return c.message("PipeWire shows no UR824 source and sink – check the sound settings (profile “Multichannel”)");
         };
-        match pw::install(&pw::config(mode, rate, &input.name, &output.name)) {
+        match pw::install(&pw::config(&layout, &input.name, &output.name)) {
             Ok(_) => {
-                inst.set(Some((mode, rate)));
+                inst.set(Some(layout));
                 pend.set(true);
                 c.message("Named devices installed – restart PipeWire to use them");
             }
