@@ -1,0 +1,537 @@
+/* UR824 Mixer – console theme (dark, orange accent). */
+
+:root {
+  --accent-bg-color: #e8730c;
+  --accent-fg-color: #ffffff;
+  --accent-color: #ff9a3c;
+  --console-bg: #1b1b1b;
+  --panel-bg: #242424;
+  --panel-returns-bg: #2a2a2a;
+  --panel-master-bg: #2e2e2e;
+  --strip-bg: #2c2c2c;
+  --value-bg: #141414;
+  --text-dim: rgba(255, 255, 255, 0.5);
+  --live: #e3262c;
+  --solo: #c9a227;
+}
+
+window,
+.console {
+  background-color: var(--console-bg);
+}
+
+/* ---------------------------------------------------------------- header */
+
+headerbar.console-header {
+  background-color: #222222;
+  box-shadow: inset 0 -1px rgba(0, 0, 0, 0.6);
+  min-height: 52px;
+}
+
+.app-icon {
+  margin: 0 10px 0 6px;
+}
+
+.device-status {
+  font-size: 0.85em;
+  color: var(--text-dim);
+  margin: 0 10px;
+}
+
+.device-status.online {
+  color: #9be29b;
+}
+
+/* Phones buttons: same look and size as the mix toggle group
+   (values from libadwaita's toggle-group style). */
+.phones-box {
+  margin-left: 18px;
+}
+
+.phones-box .group-label {
+  margin: 0;
+}
+
+.phones-group {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor var(--border-opacity), transparent);
+  border-radius: 8px;
+  padding: 2px;
+}
+
+.phones-group > button.phones-btn {
+  background: none;
+  box-shadow: none;
+  border-radius: 6px;
+  min-height: 22px;
+  min-width: 30px;
+  padding: 2px 10px;
+  font-weight: 700;
+  font-size: 0.78em;
+  letter-spacing: 0.06em;
+}
+
+.phones-group > button.phones-btn:hover {
+  background-color: color-mix(in srgb, currentColor 7%, transparent);
+}
+
+.phones-group > button.phones-btn:checked {
+  background-color: var(--accent-bg-color);
+  color: white;
+  box-shadow: 0 1px 3px 1px rgba(0, 0, 6, 0.07), 0 2px 6px 2px rgba(0, 0, 6, 0.03);
+}
+
+.phones-group > separator {
+  margin: 3px 1px;
+  transition: opacity 200ms ease;
+}
+
+.phones-group > separator.hidden {
+  opacity: 0;
+}
+
+/* ------------------------------------------------------- header navigation */
+
+toggle-group.mix-selector {
+  padding: 2px;
+  border-radius: 8px;
+}
+
+.mix-selector toggle {
+  font-weight: 700;
+  font-size: 0.78em;
+  letter-spacing: 0.06em;
+  min-height: 22px;
+  padding: 2px 10px;
+  border-radius: 6px;
+}
+
+.mix-selector toggle:checked {
+  background-color: var(--accent-bg-color);
+  color: white;
+}
+
+/* SCENES button: same look as the toggle groups next to it. */
+menubutton.scenes-btn > button {
+  font-weight: 700;
+  font-size: 0.78em;
+  letter-spacing: 0.06em;
+  min-height: 22px;
+  padding: 4px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor var(--border-opacity), transparent);
+}
+
+menubutton.scenes-btn > button:checked {
+  background-color: var(--accent-bg-color);
+  color: white;
+}
+
+.scene-key {
+  font-size: 0.8em;
+  font-weight: 700;
+  color: var(--text-dim);
+}
+
+/* ------------------------------------------------------------------ panels */
+
+.panel {
+  padding: 8px 8px 10px 8px;
+  margin: 8px 0 8px 8px;
+  border-radius: 8px;
+  background-color: var(--panel-bg);
+}
+
+.panel-returns {
+  background-color: var(--panel-returns-bg);
+}
+
+.panel-master {
+  background-color: var(--panel-master-bg);
+  margin-right: 8px;
+}
+
+.group-label {
+  font-size: 0.72em;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: var(--text-dim);
+  margin: 0 0 6px 4px;
+}
+
+/* ------------------------------------------------------------------ strips */
+
+.strip {
+  padding: 6px 4px 8px 4px;
+  min-width: 100px;
+  border-radius: 6px;
+  background-color: var(--strip-bg);
+}
+
+.strip.stereo {
+  min-width: 124px;
+}
+
+.strip button.link-btn {
+  min-height: 18px;
+  min-width: 18px;
+  padding: 0 2px;
+  background: none;
+  color: rgba(255, 255, 255, 0.35);
+}
+
+.strip button.link-btn:checked {
+  background: none;
+  color: var(--accent-color);
+}
+
+.strip.master {
+  background-color: #333333;
+}
+
+.strip .row {
+  margin: 3px 0;
+}
+
+.strip-name {
+  font-size: 1.05em;
+  font-weight: 500;
+  color: #f0f0f0;
+}
+
+.dim {
+  color: var(--text-dim);
+  font-size: 0.85em;
+}
+
+.tally {
+  min-width: 58px;
+  min-height: 6px;
+  border-radius: 3px;
+  background-color: #3c3c3c;
+}
+
+.strip.stereo .tally {
+  min-width: 84px;
+}
+
+.tally.live {
+  background-color: var(--live);
+  box-shadow: 0 0 6px rgba(227, 38, 44, 0.55);
+}
+
+.tally.solo {
+  background-color: var(--solo);
+  box-shadow: 0 0 6px rgba(201, 162, 39, 0.5);
+}
+
+.badge {
+  font-size: 0.68em;
+  font-weight: 800;
+  padding: 1px 4px;
+  border-radius: 3px;
+  color: rgba(255, 255, 255, 0.28);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.15);
+}
+
+.badge.lit {
+  color: white;
+  background-color: var(--live);
+  box-shadow: none;
+}
+
+.strip button.tiny {
+  min-height: 20px;
+  min-width: 20px;
+  padding: 0 4px;
+  font-size: 0.72em;
+  font-weight: 800;
+  border-radius: 4px;
+  background-color: #3a3a3a;
+}
+
+.strip button.tiny:checked {
+  background-color: var(--accent-bg-color);
+  color: white;
+}
+
+.strip menubutton.fx > button {
+  min-height: 20px;
+  min-width: 70px;
+  padding: 0 4px;
+  font-size: 0.72em;
+  font-weight: 800;
+  border-radius: 4px;
+  background-color: #3a3a3a;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.strip menubutton.fx.fx-ins > button {
+  background-color: var(--accent-bg-color);
+  color: white;
+}
+
+.strip menubutton.fx.fx-mon > button {
+  background-color: #3a3a3a;
+  color: var(--accent-color);
+  box-shadow: inset 0 0 0 1px var(--accent-bg-color);
+}
+
+.graph {
+  border-radius: 3px;
+}
+
+/* Value boxes under knobs and faders */
+.value-box {
+  background-color: var(--value-bg);
+  border-radius: 4px;
+  padding: 2px 6px;
+  min-width: 52px;
+  font-size: 0.88em;
+  font-weight: 600;
+  color: #e6e6e6;
+}
+
+.value-box.small {
+  min-width: 36px;
+  font-size: 0.78em;
+  padding: 1px 3px;
+}
+
+.peak {
+  font-size: 0.88em;
+  font-weight: 700;
+}
+
+.peak.off {
+  color: rgba(255, 255, 255, 0.3);
+}
+
+.peak.green {
+  color: #5bd75b;
+}
+
+.peak.yellow {
+  color: #f0d02c;
+}
+
+.peak.red {
+  color: #ff3b3b;
+}
+
+/* Latched clip indicator: the peak readout turns into a red lamp until it
+   is clicked. */
+.peak.clip {
+  background-color: #d81e1e;
+  color: white;
+  border-radius: 4px;
+  padding: 0 3px;
+  box-shadow: 0 0 6px rgba(255, 40, 40, 0.6);
+}
+
+/* ON button (like a channel-on key) and round solo button */
+.strip button.on-btn {
+  min-height: 30px;
+  min-width: 44px;
+  padding: 0 6px;
+  font-size: 0.75em;
+  font-weight: 800;
+  border-radius: 4px;
+  background-color: #3a3a3a;
+  color: rgba(255, 255, 255, 0.35);
+}
+
+.strip button.on-btn:checked {
+  background-color: #3a3a3a;
+  color: var(--accent-color);
+  box-shadow: inset 0 0 0 1px rgba(232, 115, 12, 0.6);
+}
+
+.strip button.solo-btn {
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0;
+  background-color: #3a3a3a;
+  color: rgba(255, 255, 255, 0.55);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+.strip button.solo-btn:checked {
+  background-color: var(--solo);
+  color: #1b1b1b;
+}
+
+.strip button.feed-btn:checked {
+  background-color: #2f9e44;
+  color: white;
+}
+
+/* Fader with a metal cap */
+.fader-area {
+  margin: 4px 0;
+}
+
+scale.fader {
+  min-height: 180px;
+  padding: 0 4px;
+}
+
+scale.fader > trough {
+  min-width: 4px;
+  background-color: #0e0e0e;
+  border-radius: 2px;
+}
+
+scale.fader > trough > highlight {
+  background: none;
+}
+
+scale.fader > trough > slider {
+  transform: none;
+  -gtk-icon-source: none;
+  min-width: 24px;
+  min-height: 34px;
+  margin: -17px -10px;
+  border-radius: 3px;
+  border: 1px solid #111111;
+  background-image: linear-gradient(to bottom,
+      #f4f4f4 0%, #c9c9c9 20%, #e6e6e6 44%, #4a4a4a 47%, #4a4a4a 53%,
+      #e6e6e6 56%, #b9b9b9 80%, #dcdcdc 100%);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.6);
+}
+
+scale.fader > marks indicator {
+  min-width: 6px;
+  min-height: 1px;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+/* Knobs */
+.knob:focus-visible {
+  outline: 1px solid var(--accent-color);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+
+/* ------------------------------------------------------------ other pages */
+
+.fx-sidebar {
+  background-color: #202020;
+}
+
+scale:not(.fader) > trough > highlight {
+  background-color: var(--accent-bg-color);
+}
+
+/* ------------------------------------------------------------ routing page */
+
+.route-panel {
+  margin: 10px 12px 0 12px;
+  padding: 12px 16px 14px 16px;
+}
+
+.route-label {
+  font-weight: 600;
+  min-width: 200px;
+}
+
+.knob-cell {
+  background-color: var(--strip-bg);
+  border-radius: 6px;
+  padding: 8px 6px;
+  min-width: 84px;
+}
+
+.knob-title {
+  font-size: 0.7em;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--text-dim);
+}
+
+.route-icon {
+  color: var(--text-dim);
+}
+
+button.route-btn {
+  min-height: 26px;
+  min-width: 58px;
+  padding: 0 8px;
+  font-size: 0.78em;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  border-radius: 4px;
+  background-color: #383838;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+button.route-btn:checked {
+  background-color: var(--accent-bg-color);
+  color: white;
+}
+
+dropdown.route-other > button {
+  min-height: 26px;
+  border-radius: 4px;
+  background-color: #383838;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 0.88em;
+}
+
+dropdown.route-other.active > button {
+  background-color: var(--accent-bg-color);
+  color: white;
+}
+
+/* Output level knob in the master column */
+.output-level {
+  padding: 4px 0;
+}
+
+.badge.lit-accent {
+  color: white;
+  background-color: var(--accent-bg-color);
+  box-shadow: none;
+}
+
+/* Effect and reverb drop-downs */
+popover.console-popover > contents {
+  background-color: var(--console-bg);
+  padding: 0 0 10px 0;
+}
+
+popover.console-popover .route-panel {
+  margin: 10px 10px 0 10px;
+}
+
+/* ANALYZER switch in the corner of the EQ graph (effect dialog) */
+button.graph-toggle {
+  min-height: 18px;
+  min-width: 0;
+  margin: 4px;
+  padding: 0 6px;
+  font-size: 0.62em;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  border-radius: 3px;
+  background-color: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.55);
+}
+
+button.graph-toggle:checked {
+  background-color: var(--accent-bg-color);
+  color: white;
+}
+
+/* REV-X on/off in the REV-X column (same size as the FX buttons) */
+.strip button.rev-on {
+  min-width: 70px;
+  background-color: #3a3a3a;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.strip button.rev-on:checked {
+  background-color: var(--accent-bg-color);
+  color: white;
+}

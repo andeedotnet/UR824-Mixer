@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=UR824 Mixer
+GenericName=Audio Interface Mixer
+Comment=Control the DSP mixer of the Steinberg UR824
+Exec=ur824-mixer
+Icon=io.github.ur824_mixer.UR824Mixer
+Terminal=false
+Categories=AudioVideo;Audio;Mixer;GTK;GNOME;
+Keywords=Steinberg;Yamaha;UR824;dspMixFx;mixer;audio interface;headphones;routing;
+StartupNotify=true
+SingleMainWindow=true

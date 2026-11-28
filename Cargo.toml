@@ -1,0 +1,18 @@
+[package]
+name = "ur824-mixer"
+version = "1.0.0"
+edition = "2021"
+description = "Native GNOME control panel for the Steinberg UR824 DSP mixer (dspMixFx replacement for Linux)"
+license = "MIT"
+rust-version = "1.80"
+
+[dependencies]
+gtk = { package = "gtk4", version = "0.11", features = ["v4_14"] }
+adw = { package = "libadwaita", version = "0.9", features = ["v1_7"] }
+libc = "0.2"
+serde_json = "1"
+ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 4

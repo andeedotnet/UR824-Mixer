@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.ur824_mixer.UR824Mixer</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>UR824 Mixer</name>
+  <summary>Control the DSP mixer of the Steinberg UR824</summary>
+  <developer id="io.github.ur824_mixer">
+    <name>UR824 Mixer contributors</name>
+  </developer>
+  <description>
+    <p>
+      A native GNOME replacement for Steinberg's dspMixFx on Linux. It talks to the
+      UR824's built-in DSP mixer over the device's USB MIDI control port.
+    </p>
+    <ul>
+      <li>Four independent monitor mixes with fader, pan, mute and solo per input</li>
+      <li>Live level meters for all inputs, the DAW return and the mix master</li>
+      <li>Headphone, line output and optical output routing</li>
+      <li>REV-X reverb send/return, stereo link, phase, high-pass filter, loopback</li>
+      <li>Channel Strip and Guitar Amp Classics effects</li>
+      <li>Saves the settings and restores them after the device was switched off</li>
+      <li>Runs in the background with an icon in the top bar</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.ur824_mixer.UR824Mixer.desktop</launchable>
+  <content_rating type="oars-1.1"/>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <releases>
+    <release version="1.0.0" date="2026-11-28"/>
+  </releases>
+</component>
