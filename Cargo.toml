@@ -1,6 +1,6 @@
 [package]
 name = "ur824-mixer"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 description = "Native GNOME control panel for the Steinberg UR824 DSP mixer (dspMixFx replacement for Linux)"
 license = "MIT"

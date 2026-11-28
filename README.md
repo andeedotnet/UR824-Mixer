@@ -113,14 +113,14 @@ A ready-made package for Ubuntu 26.04 (amd64) is attached to each
 [release](https://github.com/andeedotnet/UR824-Mixer/releases):
 
 ```sh
-sudo apt install ./ur824-mixer_1.0.0_amd64.deb
+sudo apt install ./ur824-mixer_1.1.0_amd64.deb
 ```
 
 To build the package yourself:
 
 ```sh
-packaging/build-deb.sh                      # → target/debian/ur824-mixer_1.0.0_amd64.deb
-sudo apt install ./target/debian/ur824-mixer_1.0.0_amd64.deb
+packaging/build-deb.sh                      # → target/debian/ur824-mixer_1.1.0_amd64.deb
+sudo apt install ./target/debian/ur824-mixer_1.1.0_amd64.deb
 ```
 
 The top-bar icon needs a StatusNotifierItem host. Ubuntu includes one

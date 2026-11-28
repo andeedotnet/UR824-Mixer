@@ -32,6 +32,12 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="1.1.0" date="2026-11-28">
+      <description>
+        <p>The named PipeWire devices follow the channel links of the mixer: unlinked inputs
+        are mono devices, linked pairs stereo devices.</p>
+      </description>
+    </release>
     <release version="1.0.0" date="2026-11-28"/>
   </releases>
 </component>
