@@ -1,3 +1,10 @@
 /target
 *.zip
 /driver/
+
+# Never commit secrets or local tool settings
+.env
+.env.*
+*.pem
+*.key
+*.p12
